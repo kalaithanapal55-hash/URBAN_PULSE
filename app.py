@@ -2,7 +2,8 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from pathlib import Path
+from sqlalchemy import create_engine
+from sqlalchemy.engine import URL
 
 st.set_page_config(
     page_title="URBAN PULSE",
@@ -10,77 +11,76 @@ st.set_page_config(
     layout="wide"
 )
 
-BASE_DIR = Path(__file__).resolve().parent
+@st.cache_resource
+def get_engine():
+    connection_url = URL.create(
+        drivername="postgresql+psycopg2",
+        username="postgres",
+        password="YOUR_PASSWORD",
+        host="localhost",
+        port=5432,
+        database="urban_pulse_AI_and_mlDB"
+    )
+    return create_engine(connection_url)
 
-CSV_PATH = BASE_DIR / "data" / "processed" / "nyc311_final.csv"
-
-st.title("🏙️ URBAN PULSE")
-st.subheader("Citizen Complaint Intelligence & Resolution Analytics")
-
-@st.cache_data
+@st.cache_data(ttl=300)
 def load_data():
+    engine = get_engine()
 
-    data = pd.read_csv(CSV_PATH)
+    with engine.connect() as connection:
+        data = pd.read_sql_query(
+            "SELECT * FROM public.nyc311_requests",
+            connection
+        )
 
-    date_columns = [
-        "created_date",
-        "closed_date",
-        "due_date",
-        "resolution_action_updated_date"
-    ]
+    data["created_date"] = pd.to_datetime(
+        data["created_date"],
+        errors="coerce",
+        utc=True
+    )
 
-    for col in date_columns:
-        if col in data.columns:
-            data[col] = pd.to_datetime(
-                data[col],
-                errors="coerce",
-                utc=True
-            )
+    if "closed_date" in data.columns:
+        data["closed_date"] = pd.to_datetime(
+            data["closed_date"],
+            errors="coerce",
+            utc=True
+        )
 
-    if "is_closed" not in data.columns:
-        data["is_closed"] = data["closed_date"].notna().astype(int)
-
-    if "resolution_hours" not in data.columns:
-        data["resolution_hours"] = (
-            data["closed_date"] - data["created_date"]
-        ).dt.total_seconds() / 3600
-
-    data.loc[
-        data["resolution_hours"] < 0,
-        "resolution_hours"
-    ] = None
+    if "resolution_hours" in data.columns:
+        data["resolution_hours"] = pd.to_numeric(
+            data["resolution_hours"],
+            errors="coerce"
+        )
 
     return data
 
 
-st.write("CSV Path:", str(CSV_PATH))
-st.write("CSV Exists:", CSV_PATH.exists())
-
-if not CSV_PATH.exists():
-    st.error("CSV file not found. Please check your folder structure.")
-    st.stop()
-
 try:
     df = load_data()
-    st.success("Dataset loaded successfully!")
-except Exception as e:
-    st.error("Unable to load the dataset.")
-    st.exception(e)
+except Exception as error:
+    st.error("Unable to connect to PostgreSQL or load the dataset.")
+    st.exception(error)
     st.stop()
 
+
+st.title("🏙️ URBAN PULSE")
+st.subheader("Citizen Complaint Intelligence & Resolution Analytics")
 
 st.sidebar.title("Dashboard Navigation")
 
-page = st.sidebar.selectbox(
-    "Select Dashboard",
-    [
-        "Overview",
-        "Complaint Analysis",
-        "Borough Analysis",
-        "Agency Analysis",
-        "Resolution Analysis",
-        "Data Explorer"
-    ]
+pages = [
+    "Overview Dashboard",
+    "Complaint Analysis",
+    "Borough Analysis",
+    "Agency Analysis",
+    "Resolution Analysis",
+    "Priority Insights",
+    "Data Explorer"
+]
+
+selected_page = st.sidebar.selectbox(
+    "Select Dashboard Page",
+    pages
 )
 
 
@@ -88,11 +88,30 @@ st.sidebar.header("Filters")
 
 filtered_df = df.copy()
 
+if "created_date" in df.columns and df["created_date"].notna().any():
 
-if "borough" in filtered_df.columns:
+    min_date = df["created_date"].min().date()
+    max_date = df["created_date"].max().date()
 
+    selected_dates = st.sidebar.date_input(
+        "Select Date Range",
+        value=(min_date, max_date),
+        min_value=min_date,
+        max_value=max_date
+    )
+
+    if isinstance(selected_dates, tuple) and len(selected_dates) == 2:
+        start_date, end_date = selected_dates
+
+        filtered_df = filtered_df[
+            (filtered_df["created_date"].dt.date >= start_date) &
+            (filtered_df["created_date"].dt.date <= end_date)
+        ]
+
+
+if "borough" in df.columns:
     boroughs = sorted(
-        filtered_df["borough"].dropna().unique().tolist()
+        df["borough"].dropna().unique().tolist()
     )
 
     selected_boroughs = st.sidebar.multiselect(
@@ -106,459 +125,480 @@ if "borough" in filtered_df.columns:
     ]
 
 
-if "complaint_type" in filtered_df.columns:
-
+if "complaint_type" in df.columns:
     complaint_types = sorted(
-        filtered_df["complaint_type"].dropna().unique().tolist()
+        df["complaint_type"].dropna().unique().tolist()
     )
 
     selected_complaints = st.sidebar.multiselect(
         "Select Complaint Type",
-        complaint_types,
-        default=complaint_types
+        complaint_types
     )
 
-    filtered_df = filtered_df[
-        filtered_df["complaint_type"].isin(selected_complaints)
-    ]
+    if selected_complaints:
+        filtered_df = filtered_df[
+            filtered_df["complaint_type"].isin(selected_complaints)
+        ]
 
 
-if "created_date" in filtered_df.columns:
+if "is_closed" in filtered_df.columns:
+    closed_status = (
+        filtered_df["is_closed"]
+        .astype(str)
+        .str.lower()
+        .isin(["true", "1", "t", "yes"])
+    )
+else:
+    closed_status = pd.Series(
+        False,
+        index=filtered_df.index
+    )
 
-    valid_dates = filtered_df["created_date"].dropna()
-
-    if not valid_dates.empty:
-
-        min_date = valid_dates.min().date()
-        max_date = valid_dates.max().date()
-
-        date_range = st.sidebar.date_input(
-            "Select Date Range",
-            value=(min_date, max_date),
-            min_value=min_date,
-            max_value=max_date
-        )
-
-        if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
-
-            start_date, end_date = date_range
-
-            filtered_df = filtered_df[
-                filtered_df["created_date"].dt.date.between(
-                    start_date,
-                    end_date
-                )
-            ]
-
-
-total_requests = (
-    filtered_df["unique_key"].nunique()
-    if "unique_key" in filtered_df.columns
-    else len(filtered_df)
-)
-
-closed_requests = filtered_df["is_closed"].eq(1).sum()
-
-open_requests = len(filtered_df) - closed_requests
+total_complaints = len(filtered_df)
+closed_complaints = int(closed_status.sum())
+open_complaints = total_complaints - closed_complaints
 
 closure_rate = (
-    closed_requests / len(filtered_df) * 100
-    if len(filtered_df) > 0
-    else 0
+    closed_complaints / total_complaints * 100
+    if total_complaints > 0 else 0
 )
 
-valid_resolution = filtered_df["resolution_hours"].dropna()
+if "resolution_hours" in filtered_df.columns:
+    valid_resolution = filtered_df[
+        filtered_df["resolution_hours"].notna() &
+        (filtered_df["resolution_hours"] >= 0)
+    ]
 
-median_resolution = (
-    valid_resolution.median()
-    if not valid_resolution.empty
-    else 0
-)
+    median_resolution = (
+        valid_resolution["resolution_hours"].median()
+        if not valid_resolution.empty else 0
+    )
 
-over_72_hours = (
-    (valid_resolution > 72).sum() / len(valid_resolution) * 100
-    if len(valid_resolution) > 0
-    else 0
-)
+    delayed_complaints = int(
+        (valid_resolution["resolution_hours"] > 72).sum()
+    )
+else:
+    valid_resolution = pd.DataFrame()
+    median_resolution = 0
+    delayed_complaints = 0
 
 
 def show_kpis():
-
-    st.header("Five Key Performance Indicators")
-
-    col1, col2, col3, col4, col5 = st.columns(5)
+    col1, col2, col3, col4 = st.columns(4)
 
     col1.metric(
-        "Total Requests",
-        f"{total_requests:,}"
+        "Total Complaints",
+        f"{total_complaints:,}"
     )
 
     col2.metric(
-        "Recorded Closure Rate",
-        f"{closure_rate:.2f}%"
+        "Open Complaints",
+        f"{open_complaints:,}"
     )
 
     col3.metric(
-        "Open Requests",
-        f"{open_requests:,}"
+        "Closed Complaints",
+        f"{closed_complaints:,}"
     )
 
     col4.metric(
-        "Median Resolution",
-        f"{median_resolution:.2f} Hours"
+        "Closure Rate",
+        f"{closure_rate:.2f}%"
     )
+
+    col5, col6 = st.columns(2)
 
     col5.metric(
-        "Over 72 Hours",
-        f"{over_72_hours:.2f}%"
+        "Median Resolution Hours",
+        f"{median_resolution:.2f}"
+    )
+
+    col6.metric(
+        "Complaints Over 72 Hours",
+        f"{delayed_complaints:,}"
     )
 
 
-def show_chart(fig):
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
-    )
+def show_empty():
+    st.warning("No records found for the selected filters.")
 
 
-show_kpis()
+if filtered_df.empty:
+    show_empty()
+    st.stop()
 
 
-if page == "Overview":
+if selected_page == "Overview Dashboard":
 
     st.header("Overview Dashboard")
+
+    show_kpis()
 
     col1, col2 = st.columns(2)
 
     with col1:
+        st.subheader("Top 10 Complaint Categories")
 
-        st.subheader("Top 10 Complaint Types")
-
-        if "complaint_type" in filtered_df.columns:
-
-            complaint_counts = (
-                filtered_df["complaint_type"]
-                .value_counts()
-                .head(10)
-                .reset_index()
-            )
-
-            complaint_counts.columns = [
-                "Complaint Type",
-                "Count"
-            ]
-
-            fig = px.bar(
-                complaint_counts,
-                x="Count",
-                y="Complaint Type",
-                orientation="h",
-                title="Top 10 Complaints",
-                template="plotly_dark"
-            )
-
-            fig.update_layout(
-                yaxis={"categoryorder": "total ascending"}
-            )
-
-            show_chart(fig)
-
-    with col2:
-
-        st.subheader("Borough-wise Complaints")
-
-        if "borough" in filtered_df.columns:
-
-            borough_counts = (
-                filtered_df["borough"]
-                .value_counts()
-                .reset_index()
-            )
-
-            borough_counts.columns = [
-                "Borough",
-                "Count"
-            ]
-
-            fig = px.pie(
-                borough_counts,
-                names="Borough",
-                values="Count",
-                title="Complaints by Borough",
-                template="plotly_dark"
-            )
-
-            show_chart(fig)
-
-    st.subheader("Monthly Complaint Trend")
-
-    if "created_date" in filtered_df.columns:
-
-        monthly_data = filtered_df.dropna(
-            subset=["created_date"]
-        ).copy()
-
-        monthly_data["Month"] = (
-            monthly_data["created_date"].dt.strftime("%Y-%m")
-        )
-
-        monthly_counts = (
-            monthly_data.groupby("Month")
-            .size()
-            .reset_index(name="Complaints")
-        )
-
-        fig = px.line(
-            monthly_counts,
-            x="Month",
-            y="Complaints",
-            markers=True,
-            title="Monthly Complaint Trend",
-            template="plotly_dark"
-        )
-
-        show_chart(fig)
-
-    st.subheader("Latest Citizen Requests")
-
-    display_columns = [
-        col for col in [
-            "unique_key",
-            "created_date",
-            "complaint_type",
-            "borough",
-            "status"
-        ]
-        if col in filtered_df.columns
-    ]
-
-    if display_columns:
-
-        st.dataframe(
-            filtered_df[display_columns].head(20),
-            use_container_width=True
-        )
-
-
-elif page == "Complaint Analysis":
-
-    st.header("Complaint Analysis")
-
-    if "complaint_type" in filtered_df.columns:
-
-        complaint_counts = (
+        complaint_data = (
             filtered_df["complaint_type"]
             .value_counts()
-            .head(15)
+            .head(10)
             .reset_index()
         )
 
-        complaint_counts.columns = [
+        complaint_data.columns = [
             "Complaint Type",
-            "Count"
+            "Total Complaints"
         ]
 
         fig = px.bar(
-            complaint_counts,
-            x="Complaint Type",
-            y="Count",
-            title="Top 15 Complaint Types",
-            template="plotly_dark"
+            complaint_data,
+            x="Total Complaints",
+            y="Complaint Type",
+            orientation="h",
+            title="Top Complaint Categories"
         )
 
-        show_chart(fig)
+        fig.update_layout(yaxis={"categoryorder": "total ascending"})
+        st.plotly_chart(fig, use_container_width=True, key="overview_complaints")
 
-        st.subheader("Complaint Type Details")
+    with col2:
+        st.subheader("Borough-wise Complaints")
 
-        st.dataframe(
-            complaint_counts,
-            use_container_width=True
-        )
-
-
-elif page == "Borough Analysis":
-
-    st.header("Borough Analysis")
-
-    if "borough" in filtered_df.columns:
-
-        borough_counts = (
+        borough_data = (
             filtered_df["borough"]
             .value_counts()
             .reset_index()
         )
 
-        borough_counts.columns = [
+        borough_data.columns = [
             "Borough",
-            "Complaint Count"
+            "Total Complaints"
         ]
 
-        col1, col2 = st.columns(2)
-
-        with col1:
-
-            fig = px.bar(
-                borough_counts,
-                x="Borough",
-                y="Complaint Count",
-                title="Borough-wise Complaints",
-                template="plotly_dark"
-            )
-
-            show_chart(fig)
-
-        with col2:
-
-            fig = px.pie(
-                borough_counts,
-                names="Borough",
-                values="Complaint Count",
-                title="Borough Complaint Distribution",
-                template="plotly_dark"
-            )
-
-            show_chart(fig)
-
-        st.dataframe(
-            borough_counts,
-            use_container_width=True
+        fig = px.pie(
+            borough_data,
+            names="Borough",
+            values="Total Complaints",
+            title="Complaint Distribution by Borough"
         )
 
+        st.plotly_chart(fig, use_container_width=True, key="overview_borough")
 
-elif page == "Agency Analysis":
+    st.subheader("Monthly Complaint Trends")
 
-    st.header("Agency Analysis")
+    monthly_data = filtered_df.dropna(
+        subset=["created_date"]
+    ).copy()
 
-    if "agency_name" in filtered_df.columns:
+    monthly_data["Month"] = (
+        monthly_data["created_date"]
+        .dt.strftime("%Y-%m")
+    )
 
-        agency_counts = (
-            filtered_df["agency_name"]
-            .value_counts()
-            .head(15)
+    monthly_data = (
+        monthly_data.groupby("Month")
+        .size()
+        .reset_index(name="Total Complaints")
+        .sort_values("Month")
+    )
+
+    fig = px.line(
+        monthly_data,
+        x="Month",
+        y="Total Complaints",
+        markers=True,
+        title="Monthly Complaint Trend"
+    )
+
+    st.plotly_chart(fig, use_container_width=True, key="overview_monthly")
+
+
+elif selected_page == "Complaint Analysis":
+
+    st.header("Complaint Analysis")
+
+    complaint_data = (
+        filtered_df["complaint_type"]
+        .value_counts()
+        .reset_index()
+    )
+
+    complaint_data.columns = [
+        "Complaint Type",
+        "Total Complaints"
+    ]
+
+    fig = px.bar(
+        complaint_data.head(15),
+        x="Complaint Type",
+        y="Total Complaints",
+        title="Top 15 Complaint Types"
+    )
+
+    st.plotly_chart(fig, use_container_width=True, key="complaint_top15")
+
+    st.subheader("Complaint Category Details")
+
+    st.dataframe(
+        complaint_data,
+        use_container_width=True,
+        hide_index=True
+    )
+
+
+elif selected_page == "Borough Analysis":
+
+    st.header("Borough Analysis")
+
+    borough_data = (
+        filtered_df.groupby("borough")
+        .size()
+        .reset_index(name="Total Complaints")
+        .sort_values("Total Complaints", ascending=False)
+    )
+
+    fig = px.bar(
+        borough_data,
+        x="borough",
+        y="Total Complaints",
+        title="Total Complaints by Borough"
+    )
+
+    st.plotly_chart(fig, use_container_width=True, key="borough_volume")
+
+    if not valid_resolution.empty:
+        resolution_data = (
+            valid_resolution.groupby("borough")["resolution_hours"]
+            .median()
             .reset_index()
         )
 
-        agency_counts.columns = [
-            "Agency",
-            "Complaint Count"
+        resolution_data.columns = [
+            "Borough",
+            "Median Resolution Hours"
         ]
 
         fig = px.bar(
-            agency_counts,
-            x="Complaint Count",
-            y="Agency",
-            orientation="h",
-            title="Top 15 Agencies",
-            template="plotly_dark"
+            resolution_data,
+            x="Borough",
+            y="Median Resolution Hours",
+            title="Median Resolution Time by Borough"
         )
 
-        fig.update_layout(
-            yaxis={"categoryorder": "total ascending"}
+        st.plotly_chart(fig, use_container_width=True, key="borough_resolution")
+
+    st.dataframe(
+        borough_data,
+        use_container_width=True,
+        hide_index=True
+    )
+
+
+elif selected_page == "Agency Analysis":
+
+    st.header("Agency Analysis")
+
+    agency_column = (
+        "agency_name"
+        if "agency_name" in filtered_df.columns
+        else "agency"
+    )
+
+    if agency_column not in filtered_df.columns:
+        st.warning("Agency column is not available.")
+    else:
+        agency_data = (
+            filtered_df.groupby(agency_column)
+            .size()
+            .reset_index(name="Total Complaints")
+            .sort_values("Total Complaints", ascending=False)
+            .head(15)
         )
 
-        show_chart(fig)
+        fig = px.bar(
+            agency_data,
+            x=agency_column,
+            y="Total Complaints",
+            title="Agency Workload Distribution"
+        )
+
+        st.plotly_chart(fig, use_container_width=True, key="agency_workload")
+
+        if not valid_resolution.empty:
+            agency_resolution = (
+                valid_resolution.groupby(agency_column)["resolution_hours"]
+                .mean()
+                .reset_index()
+                .sort_values("resolution_hours", ascending=False)
+            )
+
+            fig = px.bar(
+                agency_resolution,
+                x=agency_column,
+                y="resolution_hours",
+                title="Average Resolution Time by Agency"
+            )
+
+            st.plotly_chart(fig, use_container_width=True, key="agency_resolution")
 
         st.dataframe(
-            agency_counts,
-            use_container_width=True
+            agency_data,
+            use_container_width=True,
+            hide_index=True
         )
 
 
-elif page == "Resolution Analysis":
+elif selected_page == "Resolution Analysis":
 
     st.header("Resolution Analysis")
 
-    resolution_data = filtered_df[
-        filtered_df["resolution_hours"].notna()
-    ]
-
-    if not resolution_data.empty:
-
+    if valid_resolution.empty:
+        st.warning("Resolution time data is not available.")
+    else:
         col1, col2, col3 = st.columns(3)
 
         col1.metric(
-            "Average Resolution",
-            f"{resolution_data['resolution_hours'].mean():.2f} Hours"
+            "Average Resolution Hours",
+            f"{valid_resolution['resolution_hours'].mean():.2f}"
         )
 
         col2.metric(
-            "Median Resolution",
-            f"{resolution_data['resolution_hours'].median():.2f} Hours"
+            "Median Resolution Hours",
+            f"{valid_resolution['resolution_hours'].median():.2f}"
         )
 
         col3.metric(
-            "Maximum Resolution",
-            f"{resolution_data['resolution_hours'].max():.2f} Hours"
+            "Maximum Resolution Hours",
+            f"{valid_resolution['resolution_hours'].max():.2f}"
         )
 
         fig = px.histogram(
-            resolution_data,
+            valid_resolution,
             x="resolution_hours",
-            nbins=40,
-            title="Resolution Time Distribution",
-            template="plotly_dark"
+            nbins=30,
+            title="Resolution Time Distribution"
         )
 
-        show_chart(fig)
+        st.plotly_chart(fig, use_container_width=True, key="resolution_distribution")
 
-        fig = px.box(
-            resolution_data,
-            y="resolution_hours",
-            title="Resolution Time Outliers",
-            template="plotly_dark"
+        if "complaint_type" in valid_resolution.columns:
+            complaint_resolution = (
+                valid_resolution.groupby("complaint_type")["resolution_hours"]
+                .median()
+                .reset_index()
+                .sort_values("resolution_hours", ascending=False)
+                .head(15)
+            )
+
+            fig = px.bar(
+                complaint_resolution,
+                x="complaint_type",
+                y="resolution_hours",
+                title="Top 15 Complaint Types by Median Resolution Time"
+            )
+
+            st.plotly_chart(fig, use_container_width=True, key="resolution_complaint")
+
+
+elif selected_page == "Priority Insights":
+
+    st.header("Priority Insights")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Open Complaints",
+        f"{open_complaints:,}"
+    )
+
+    col2.metric(
+        "Complaints Over 72 Hours",
+        f"{delayed_complaints:,}"
+    )
+
+    col3.metric(
+        "Closure Rate",
+        f"{closure_rate:.2f}%"
+    )
+
+    st.subheader("High-Priority Complaint Categories")
+
+    if not valid_resolution.empty:
+        priority_data = (
+            valid_resolution.groupby("complaint_type")
+            .agg(
+                Total_Complaints=("complaint_type", "size"),
+                Median_Resolution_Hours=("resolution_hours", "median")
+            )
+            .reset_index()
         )
 
-        show_chart(fig)
+        priority_data = priority_data[
+            priority_data["Total_Complaints"] >= 100
+        ].sort_values(
+            ["Total_Complaints", "Median_Resolution_Hours"],
+            ascending=False
+        ).head(15)
 
-    else:
+        st.dataframe(
+            priority_data,
+            use_container_width=True,
+            hide_index=True
+        )
 
-        st.info("No valid resolution-time records are available.")
+    if "borough" in filtered_df.columns:
+        st.subheader("Open Complaints by Borough")
+
+        open_data = filtered_df.loc[~closed_status]
+
+        borough_open = (
+            open_data["borough"]
+            .value_counts()
+            .reset_index()
+        )
+
+        borough_open.columns = [
+            "Borough",
+            "Open Complaints"
+        ]
+
+        fig = px.bar(
+            borough_open,
+            x="Borough",
+            y="Open Complaints",
+            title="Open Complaints by Borough"
+        )
+
+        st.plotly_chart(fig, use_container_width=True, key="priority_open_borough")
 
 
-elif page == "Data Explorer":
+elif selected_page == "Data Explorer":
 
     st.header("Data Explorer")
 
-    search_text = st.text_input(
-        "Search Dataset"
+    st.write(
+        f"Total records available: {len(filtered_df):,}"
     )
-
-    display_df = filtered_df.copy()
-
-    if search_text:
-
-        mask = display_df.astype(str).apply(
-            lambda col: col.str.contains(
-                search_text,
-                case=False,
-                na=False
-            )
-        ).any(axis=1)
-
-        display_df = display_df[mask]
-
-    st.write("Total Records:", len(display_df))
 
     st.dataframe(
-        display_df,
-        use_container_width=True
+        filtered_df,
+        use_container_width=True,
+        hide_index=True
     )
 
-    csv_data = display_df.to_csv(
-        index=False
-    ).encode("utf-8")
+    csv_data = filtered_df.to_csv(index=False).encode("utf-8")
 
     st.download_button(
-        label="Download Filtered Dataset",
+        label="Download Filtered Data as CSV",
         data=csv_data,
         file_name="urban_pulse_filtered_data.csv",
         mime="text/csv"
     )
 
 
-st.divider()
+st.sidebar.divider()
 
-st.caption(
-    "URBAN PULSE | NYC 311 Citizen Complaint Intelligence & Resolution Analytics"
-)
+st.sidebar.write("URBAN PULSE")
+st.sidebar.caption("Citizen Complaint Intelligence & Resolution Analytics")
+st.sidebar.caption("Data Source: NYC Open Data")

@@ -1,26 +1,45 @@
-Column,Missing Values,Missing Percentage,Data Type,Unique Values
-unique_key,0,0.0,int64,100000
-created_date,0,0.0,"datetime64[us, UTC]",82795
-closed_date,31368,31.368000000000002,"datetime64[us, UTC]",40267
-due_date,99709,99.709,"datetime64[us, UTC]",173
-agency,0,0.0,str,14
-agency_name,0,0.0,str,14
-complaint_type,0,0.0,str,155
-descriptor,2193,2.193,str,649
-location_type,7552,7.5520000000000005,str,112
-incident_zip,1002,1.002,float64,215
-incident_address,2846,2.846,str,47791
-street_name,2848,2.848,str,5784
-city,5879,5.8790000000000004,str,50
-status,0,0.0,str,6
-resolution_description,10682,10.682,str,380
-resolution_action_updated_date,9914,9.914000000000001,"datetime64[us, UTC]",42417
-community_board,0,0.0,str,77
-borough,0,0.0,str,6
-latitude,1516,1.516,float64,49522
-longitude,1516,1.516,float64,49524
-open_data_channel_type,0,0.0,str,4
-park_facility_name,71,0.07100000000000001,str,2
-park_borough,0,0.0,str,6
-x_coordinate_state_plane,1515,1.5150000000000001,float64,35544
-y_coordinate_state_plane,1505,1.505,float64,39558
+,Data Type,Missing Values,Missing Percentage,Unique Values
+unique_key,int64,0,0.0,100000
+created_date,str,0,0.0,82795
+closed_date,str,31368,31.37,40267
+agency,str,0,0.0,14
+agency_name,str,0,0.0,14
+complaint_type,str,0,0.0,155
+descriptor,str,2193,2.19,649
+descriptor_2,str,59793,59.79,492
+location_type,str,7552,7.55,112
+incident_zip,float64,1002,1.0,215
+incident_address,str,2846,2.85,47791
+street_name,str,2848,2.85,5784
+cross_street_1,str,35103,35.1,5353
+cross_street_2,str,35087,35.09,5351
+intersection_street_1,str,34927,34.93,4816
+intersection_street_2,str,34878,34.88,4872
+address_type,str,708,0.71,5
+city,str,5879,5.88,50
+landmark,str,41836,41.84,4414
+facility_type,str,99765,99.76,1
+status,str,0,0.0,6
+due_date,str,99709,99.71,173
+resolution_description,str,10682,10.68,380
+resolution_action_updated_date,str,9914,9.91,42417
+community_board,str,0,0.0,77
+council_district,float64,2087,2.09,51
+police_precinct,str,0,0.0,78
+bbl,float64,10561,10.56,40065
+borough,str,0,0.0,6
+x_coordinate_state_plane,float64,1515,1.52,35544
+y_coordinate_state_plane,float64,1505,1.5,39558
+open_data_channel_type,str,0,0.0,4
+park_facility_name,str,71,0.07,2
+park_borough,str,0,0.0,6
+vehicle_type,str,95745,95.74,7
+taxi_company_borough,str,99923,99.92,5
+taxi_pick_up_location,str,99100,99.1,648
+bridge_highway_name,str,99356,99.36,53
+bridge_highway_direction,str,99644,99.64,86
+road_ramp,str,99695,99.7,52
+bridge_highway_segment,str,99359,99.36,184
+latitude,float64,1516,1.52,49522
+longitude,float64,1516,1.52,49524
+location,str,1516,1.52,49524
