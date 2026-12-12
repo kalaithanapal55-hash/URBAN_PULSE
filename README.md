@@ -284,3 +284,28 @@ It provides a practical analytics solution for exploring complaint patterns and 
 **Project Type:** Data Analytics and Interactive Dashboard
 
 **Domain:** Public Services and Government Data Analytics
+
+
+### 19. Running the Dashboard Locally
+
+The Urban Pulse dashboard is developed using Streamlit and can be executed locally through Visual Studio Code (VS Code).
+
+**Steps to run the dashboard:**
+
+1. Open the Urban Pulse project folder in VS Code.
+2. Open the integrated terminal.
+3. Activate the Python virtual environment.
+4. Install the required libraries using `requirements.txt`.
+5. Execute the following command:
+
+```bash
+streamlit run app.py
+```
+
+**Local Dashboard URL:**
+
+http://localhost:8503/
+
+The dashboard opens in a web browser and allows users to interact with complaint analytics, apply filters, view charts, and explore NYC 311 records.
+
+**Note:** The local URL works only when the Streamlit application is running on the user's computer. It is not a public deployment link.
