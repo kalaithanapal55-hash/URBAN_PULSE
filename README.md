@@ -304,7 +304,7 @@ streamlit run app.py
 
 **Local Dashboard URL:**
 
-http://localhost:8503/
+https://urban-pulse-dashboard.streamlit.app/
 
 The dashboard opens in a web browser and allows users to interact with complaint analytics, apply filters, view charts, and explore NYC 311 records.
 
