@@ -7,4 +7,4 @@ plotly
 scipy
 streamlit
 sqlalchemy
-psycopg2-binary
+psycopg[binary]
