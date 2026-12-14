@@ -13,15 +13,14 @@ st.set_page_config(
 
 @st.cache_resource
 def get_engine():
-    connection_url = URL.create(
-        drivername="postgresql+psycopg2",
-        username="postgres",
-        password="YOUR_PASSWORD",
-        host="localhost",
-        port=5432,
-        database="urban_pulse_AI_and_mlDB"
+    database_url = st.secrets["connections"]["postgresql"]["url"]
+
+    return create_engine(
+        database_url,
+        pool_pre_ping=True,
+        connect_args={"sslmode": "require"}
     )
-    return create_engine(connection_url)
+
 
 @st.cache_data(ttl=300)
 def load_data():
